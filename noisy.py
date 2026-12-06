@@ -8,7 +8,9 @@ import sys
 import time
 
 import requests
+import ssl
 from urllib3.exceptions import LocationParseError
+from requests.adapters import HTTPAdapter
 
 try:                 # Python 2
     from urllib.parse import urljoin, urlparse
@@ -21,6 +23,17 @@ try:                 # Python 2
 except NameError:    # Python 3
     pass
 
+class TLSAdapter(HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        # Create the SSL client context
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+        # Set the minimum and maximum TLS versions
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.maximum_version = ssl.TLSVersion.TLSv1_3
+
+        kwargs['ssl_context'] = context
+        return super(TLSAdapter, self).init_poolmanager(*args, **kwargs)
 
 class Crawler(object):
     def __init__(self):
@@ -30,6 +43,14 @@ class Crawler(object):
         self._config = {}
         self._links = []
         self._start_time = None
+
+        # Create a persistent session to reuse TCP/TLS connections
+        self.session = requests.Session()
+
+        # If running on Python 3.10+, mount the modern TLS adapter
+        if sys.version_info >= (3, 10):
+            self.session.mount('https://', TLSAdapter())
+
 
     class CrawlerTimedOut(Exception):
         """
@@ -43,10 +64,11 @@ class Crawler(object):
         :param url: the url to visit
         :return: the response Requests object
         """
+
         random_user_agent = random.choice(self._config["user_agents"])
         headers = {'user-agent': random_user_agent}
 
-        response = requests.get(url, headers=headers, timeout=5)
+        response = self.session.get(url, headers=headers, timeout=5)
 
         return response
 
